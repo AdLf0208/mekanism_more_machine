@@ -1,13 +1,13 @@
 {
   "variants": {
     "facing=north,open=false": {
-      "model": "mekmm:block/basic_recycling_factory"
+      "model": "mekmm:block/recycling_factory_idle"
     },
     "facing=north,open=true": {
       "model": "mekmm:block/basic_recycling_factory"
     },
     "facing=south,open=false": {
-      "model": "mekmm:block/basic_recycling_factory",
+      "model": "mekmm:block/recycling_factory_idle",
       "y": 180
     },
     "facing=south,open=true": {
@@ -15,7 +15,7 @@
       "y": 180
     },
     "facing=east,open=false": {
-      "model": "mekmm:block/basic_recycling_factory",
+      "model": "mekmm:block/recycling_factory_idle",
       "y": 90
     },
     "facing=east,open=true": {
@@ -23,7 +23,7 @@
       "y": 90
     },
     "facing=west,open=false": {
-      "model": "mekmm:block/basic_recycling_factory",
+      "model": "mekmm:block/recycling_factory_idle",
       "y": -90
     },
     "facing=west,open=true": {

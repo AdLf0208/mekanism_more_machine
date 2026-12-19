@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "mekmm:block/recycler/front",
+    "down": "mekmm:block/recycler/top",
+    "up": "mekmm:block/recycler/top",
+    "north": "mekmm:block/recycler/front",
+    "south": "mekmm:block/recycler/back",
+    "west": "mekmm:block/recycler/side",
+    "east": "mekmm:block/recycler/side"
+  }
+}

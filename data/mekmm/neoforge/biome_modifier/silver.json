@@ -1,0 +1,9 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#minecraft:is_overworld",
+  "features": [
+    "mekmm:ore_silver_small",
+    "mekmm:ore_silver_large"
+  ],
+  "step": "underground_ores"
+}

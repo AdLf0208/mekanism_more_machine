@@ -7,7 +7,7 @@
 // `max(storage / 2, usage) * processes` FE, and each turning one item into
 // `mekmm:scrap` on a 17 % chance roll.
 //
-// Nothing here touches the game: the block entity in `basic_recycling_factory.rs`
+// Nothing here touches the game: the block entity in `recycling_factory.rs`
 // reads its saved NBT, calls these functions and writes the result back.
 //
 // Values and semantics come from the upstream tag `v1.4.2-1.21.1`; see
@@ -25,6 +25,9 @@ pub const RECYCLER_USAGE: i32 = 50;
 /// factory does not use it directly: `MoreMachineFactory.setMachineData`
 /// scales it per tier (see [`factory_capacity`]).
 pub const MACHINE_STORAGE: i32 = 20_000;
+
+/// The single recycler's block id (`mekmm:recycler`).
+pub const RECYCLER_BLOCK: &str = "mekmm:recycler";
 
 /// The one recipe's output item, `mekmm:scrap`.
 pub const SCRAP: &str = "mekmm:scrap";
@@ -125,6 +128,87 @@ pub const fn factory_capacity(machine_storage: i32, usage: i32, processes: usize
         i32::MAX
     } else {
         total as i32
+    }
+}
+
+/// A machine of this mod: one of the four factory tiers or the single recycler.
+///
+/// The recycler (`mekmm:recycler`) is upstream's single-machine form of the
+/// factory: the same 200-tick operation at 50 FE/t and the same recipe table,
+/// with one process over the machine's own 20,000 FE buffer
+/// (`StorageConfig.recycler`) instead of a tier's shared one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Machine {
+    /// A recycling factory tier.
+    Factory(Tier),
+    /// `mekmm:recycler`, the single-machine form of the factory.
+    Recycler,
+}
+
+impl Machine {
+    /// Every machine the jar registers without Evolved Mekanism: the four
+    /// factory tiers and the recycler.
+    pub const ALL: [Self; 5] = [
+        Self::Factory(Tier::Basic),
+        Self::Factory(Tier::Advanced),
+        Self::Factory(Tier::Elite),
+        Self::Factory(Tier::Ultimate),
+        Self::Recycler,
+    ];
+
+    /// The machine's registry path, in this mod's namespace.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Factory(tier) => tier.id(),
+            Self::Recycler => "recycler",
+        }
+    }
+
+    /// The machine's block id (`mekmm:recycler`).
+    #[must_use]
+    pub const fn block(self) -> &'static str {
+        match self {
+            Self::Factory(tier) => tier.block(),
+            Self::Recycler => RECYCLER_BLOCK,
+        }
+    }
+
+    /// The machine's display name, as the jar's lang file has it.
+    #[must_use]
+    pub const fn display(self) -> &'static str {
+        match self {
+            Self::Factory(tier) => tier.display(),
+            Self::Recycler => "Recycler",
+        }
+    }
+
+    /// Parallel processes: the factory tier's count, one for the recycler.
+    #[must_use]
+    pub const fn processes(self) -> usize {
+        match self {
+            Self::Factory(tier) => tier.processes(),
+            Self::Recycler => 1,
+        }
+    }
+
+    /// The machine's buffer capacity in FE: the tier's scaled buffer, or the
+    /// machine's own storage for the recycler.
+    #[must_use]
+    pub const fn capacity(self) -> i32 {
+        match self {
+            Self::Factory(tier) => tier.storage(),
+            Self::Recycler => MACHINE_STORAGE,
+        }
+    }
+
+    /// The machine a block id names, `None` for any other block.
+    #[must_use]
+    pub fn from_block(id: &str) -> Option<Self> {
+        if let Some(tier) = Tier::from_block(id) {
+            return Some(Self::Factory(tier));
+        }
+        (id == RECYCLER_BLOCK).then_some(Self::Recycler)
     }
 }
 
@@ -257,6 +341,60 @@ impl Factory {
     }
 }
 
+/// The single recycler's saved state: one process over the machine's 20,000 FE.
+///
+/// Upstream's `TileEntityRecycler` is the one-process machine the factory is a
+/// parallel form of: the same `RECYCLING` recipe type, the same 200 ticks and
+/// 50 FE/t, one input and one output slot, and `StorageConfig.recycler` for its
+/// buffer.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Recycler {
+    /// Stored energy in FE.
+    pub energy: i32,
+    /// Ticks of the operation in progress, `0..RECYCLER_TICKS`.
+    pub progress: i32,
+    /// Operations completed: the chance roll's counter.
+    pub cycles: u32,
+}
+
+impl Recycler {
+    /// An empty recycler.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A recycler from what its block entity saves: the `progress` and `cycles`
+    /// ints and the `energy` int, clamped as a factory's are.
+    #[must_use]
+    pub fn from_saved(progress: i32, cycles: i32, energy: i32) -> Self {
+        Self {
+            energy: clamp_energy(energy, MACHINE_STORAGE),
+            progress: progress.clamp(0, RECYCLER_TICKS - 1),
+            cycles: u32::try_from(cycles).unwrap_or(0),
+        }
+    }
+
+    /// One tick of the recycler's process: the same step a factory process
+    /// takes, over the single process.
+    pub fn tick(
+        &mut self,
+        tick: &Tick<'_>,
+        input: &mut ItemCount,
+        output: &mut ItemCount,
+    ) -> Outcome {
+        step_process(
+            &mut self.energy,
+            &mut self.progress,
+            &mut self.cycles,
+            tick,
+            0,
+            input,
+            output,
+        )
+    }
+}
+
 /// Why a process did nothing on its tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdleReason {
@@ -383,6 +521,19 @@ pub fn factory_tick(
     outcomes
 }
 
+/// Whether a factory is active after a tick: at least one process spent energy
+/// (`Outcome::Working` or `Outcome::Produced`).
+///
+/// This is upstream's `active` block state: the factory's front is lit while it
+/// runs and dark when it idles, stalls without energy or has no work. The chance
+/// roll does not matter: an operation whose roll missed was still work.
+#[must_use]
+pub fn active(outcomes: &[Outcome]) -> bool {
+    outcomes
+        .iter()
+        .any(|outcome| matches!(outcome, Outcome::Working | Outcome::Produced { .. }))
+}
+
 /// One process of a factory's tick. Split out so the processes are visibly the
 /// same machine, sharing only the buffer in `factory.energy`.
 fn process_tick(
@@ -392,17 +543,39 @@ fn process_tick(
     input: &mut ItemCount,
     output: &mut ItemCount,
 ) -> Outcome {
+    step_process(
+        &mut factory.energy,
+        &mut factory.progress[process],
+        &mut factory.cycles[process],
+        tick,
+        process,
+        input,
+        output,
+    )
+}
+
+/// One tick of one process, shared by a factory's processes and the single
+/// recycler: the buffer, the progress and the roll counter are the whole state.
+fn step_process(
+    energy: &mut i32,
+    progress: &mut i32,
+    cycles: &mut u32,
+    tick: &Tick<'_>,
+    process: usize,
+    input: &mut ItemCount,
+    output: &mut ItemCount,
+) -> Outcome {
     let operation = tick.operation;
     if input.is_empty() {
-        factory.progress[process] = 0;
+        *progress = 0;
         return Outcome::Idle(IdleReason::NoInput);
     }
     let Some(recipe) = (tick.lookup)(&input.item).filter(|recipe| !recipe.output.is_empty()) else {
-        factory.progress[process] = 0;
+        *progress = 0;
         return Outcome::Idle(IdleReason::NoRecipe);
     };
     if input.count < recipe.input.max(1) {
-        factory.progress[process] = 0;
+        *progress = 0;
         return Outcome::Idle(IdleReason::NotEnoughInput);
     }
     // Upstream checks the *maximum* chance output's room before it spends
@@ -417,24 +590,24 @@ fn process_tick(
     if room < recipe.output.count {
         return Outcome::Idle(IdleReason::NoOutputSpace);
     }
-    if factory.energy < operation.usage {
+    if *energy < operation.usage {
         return Outcome::Idle(IdleReason::NoEnergy);
     }
-    factory.energy -= operation.usage;
-    factory.progress[process] += 1;
-    if factory.progress[process] < operation.ticks {
+    *energy -= operation.usage;
+    *progress += 1;
+    if *progress < operation.ticks {
         return Outcome::Working;
     }
-    factory.progress[process] = 0;
+    *progress = 0;
     input.count -= recipe.input.max(1);
     let produced = match tick.forced_chance {
         Some(hit) => hit,
         None => roll(
             recipe.chance_percent,
-            roll_seed(tick.seed, process, factory.cycles[process]),
+            roll_seed(tick.seed, process, *cycles),
         ),
     };
-    factory.cycles[process] = factory.cycles[process].wrapping_add(1);
+    *cycles = (*cycles).wrapping_add(1);
     let output_stack = produced.then(|| recipe.output.clone());
     if let Some(stack) = &output_stack {
         if output.is_empty() {
@@ -507,12 +680,57 @@ pub fn output_changed(before: &ItemCount, after: &ItemCount) -> bool {
     before != after
 }
 
+/// Whether a carried payload's slot index is one of a machine's container
+/// slots: a doctored `/give` may name any slot, and nothing past the container
+/// is restored.
+#[must_use]
+pub fn carried_slot_in(slots: usize, slot: u32) -> bool {
+    let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+    slot < slots
+}
+
+/// A carried stack's count, clamped to the item's own stack size: a payload
+/// cannot overflow a slot, and a stack size of zero (unknown) is one.
+#[must_use]
+pub fn restored_count(count: u32, max_stack: u32) -> u32 {
+    count.min(max_stack.max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn stack(item: &str, count: u32) -> ItemCount {
         ItemCount::new(item, count)
+    }
+
+    #[test]
+    fn a_carried_slot_comes_back_clamped_and_only_where_the_machine_has_one() {
+        // A break moves the container's stacks aside and the item carries them;
+        // placing it back writes them into the machine's own slots, clamped the
+        // way the engine clamps any write.
+        assert!(carried_slot_in(9, 0));
+        assert!(carried_slot_in(9, 8));
+        assert!(
+            !carried_slot_in(9, 9),
+            "nothing past the container comes back"
+        );
+        assert_eq!(restored_count(64, 64), 64);
+        assert_eq!(
+            restored_count(200, 64),
+            64,
+            "a doctored count cannot overflow a slot"
+        );
+        assert_eq!(
+            restored_count(64, 16),
+            16,
+            "a slot holds at most the item's own stack size"
+        );
+        assert_eq!(
+            restored_count(1, 0),
+            1,
+            "an unknown stack size is one, never zero"
+        );
     }
 
     fn empty(processes: usize) -> Vec<ItemCount> {
@@ -1182,5 +1400,171 @@ mod tests {
         assert!(may_inspect(false, true, 4.0), "a player in reach");
         assert!(!may_inspect(false, true, 9.0), "out of reach");
         assert!(!may_inspect(false, false, 1.0), "another level");
+    }
+
+    #[test]
+    fn an_active_factory_is_one_whose_process_spent_energy() {
+        assert!(!active(&[]), "a factory with no processes is not active");
+        assert!(
+            !active(&[
+                Outcome::Idle(IdleReason::NoInput),
+                Outcome::Idle(IdleReason::NoEnergy),
+            ]),
+            "idle processes spend nothing"
+        );
+        assert!(
+            active(&[Outcome::Idle(IdleReason::NoEnergy), Outcome::Working]),
+            "one working process is enough"
+        );
+        assert!(
+            active(&[Outcome::Produced { output: None }]),
+            "a finished operation whose roll missed was still work"
+        );
+    }
+
+    #[test]
+    fn a_running_factory_is_active_and_a_stalled_one_is_not() {
+        // Running: the buffer has energy, so a process advances.
+        let mut factory = Factory {
+            energy: Tier::Basic.storage(),
+            ..Factory::default()
+        };
+        let mut in_slots = inputs(&["minecraft:stone", "", ""]);
+        let mut out_slots = empty(3);
+        let outcomes = factory_tick(
+            &mut factory,
+            &tick_with(Some(true), &recycling::lookup),
+            &mut in_slots,
+            &mut out_slots,
+        );
+        assert!(active(&outcomes), "a process ran");
+
+        // Stalled: an empty buffer holds every process.
+        let mut factory = Factory::default();
+        let mut in_slots = inputs(&["minecraft:stone", "", ""]);
+        let mut out_slots = empty(3);
+        let outcomes = factory_tick(
+            &mut factory,
+            &tick_with(Some(true), &recycling::lookup),
+            &mut in_slots,
+            &mut out_slots,
+        );
+        assert!(!active(&outcomes), "no energy, no work");
+    }
+
+    #[test]
+    fn the_five_machines_resolve_back_from_their_block_ids() {
+        assert_eq!(Machine::ALL.len(), 5);
+        for machine in Machine::ALL {
+            assert_eq!(Machine::from_block(machine.block()), Some(machine));
+        }
+        assert_eq!(
+            Tier::from_block(RECYCLER_BLOCK),
+            None,
+            "the recycler is not a factory"
+        );
+        for other in ["mekmm:scrap", "minecraft:stone", ""] {
+            assert_eq!(Machine::from_block(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_recycler_is_one_process_over_the_machine_storage() {
+        assert_eq!(Machine::Recycler.id(), "recycler");
+        assert_eq!(Machine::Recycler.display(), "Recycler");
+        assert_eq!(Machine::Recycler.processes(), 1, "the single machine");
+        assert_eq!(
+            Machine::Recycler.capacity(),
+            MACHINE_STORAGE,
+            "StorageConfig.recycler"
+        );
+        let factories: Vec<(usize, i32)> = Tier::ALL
+            .into_iter()
+            .map(|tier| {
+                (
+                    Machine::Factory(tier).processes(),
+                    Machine::Factory(tier).capacity(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            factories,
+            vec![(3, 30_000), (5, 50_000), (7, 70_000), (9, 90_000)],
+            "the factory descriptor is its tier"
+        );
+    }
+
+    #[test]
+    fn a_recycler_operation_takes_two_hundred_ticks_and_ten_thousand_fe() {
+        let tick = tick_with(Some(true), &recycling::lookup);
+        let mut recycler = Recycler::from_saved(0, 0, MACHINE_STORAGE);
+        let mut input = stack("minecraft:stone", 1);
+        let mut output = ItemCount::default();
+        let mut last = Outcome::Working;
+        for i in 0..RECYCLER_TICKS {
+            last = recycler.tick(&tick, &mut input, &mut output);
+            if i + 1 < RECYCLER_TICKS {
+                assert_eq!(last, Outcome::Working, "tick {} is not the finish", i + 1);
+                assert_eq!(input.count, 1, "the input is consumed at the end only");
+            }
+        }
+        assert_eq!(
+            last,
+            Outcome::Produced {
+                output: Some(stack("mekmm:scrap", 1))
+            }
+        );
+        assert_eq!(
+            recycler.energy,
+            MACHINE_STORAGE - 10_000,
+            "exactly one operation's energy"
+        );
+        assert_eq!(recycler.progress, 0);
+        assert_eq!(recycler.cycles, 1);
+        assert_eq!(input.count, 0, "the input is consumed");
+        assert_eq!(output, stack("mekmm:scrap", 1));
+    }
+
+    #[test]
+    fn a_recycler_without_energy_holds_and_a_bad_input_resets() {
+        let tick = tick_with(Some(true), &recycling::lookup);
+        let mut recycler = Recycler {
+            progress: 7,
+            ..Recycler::new()
+        };
+        let mut input = stack("minecraft:stone", 1);
+        let mut output = ItemCount::default();
+        assert_eq!(
+            recycler.tick(&tick, &mut input, &mut output),
+            Outcome::Idle(IdleReason::NoEnergy)
+        );
+        assert_eq!(recycler.progress, 7, "no energy holds the progress");
+        recycler.energy = MACHINE_STORAGE;
+        let mut diamond = stack("minecraft:diamond", 1);
+        assert_eq!(
+            recycler.tick(&tick, &mut diamond, &mut output),
+            Outcome::Idle(IdleReason::NoRecipe)
+        );
+        assert_eq!(recycler.progress, 0, "no recipe resets it");
+        assert_eq!(recycler.energy, MACHINE_STORAGE, "and burns nothing");
+    }
+
+    #[test]
+    fn a_saved_recycler_is_clamped_like_a_factory() {
+        let recycler = Recycler::from_saved(250, -1, 25_000);
+        assert_eq!(recycler.progress, RECYCLER_TICKS - 1);
+        assert_eq!(recycler.cycles, 0);
+        assert_eq!(recycler.energy, MACHINE_STORAGE, "the buffer caps the int");
+        let round_trip = Recycler::from_saved(
+            recycler.progress,
+            i32::try_from(recycler.cycles).unwrap_or(0),
+            recycler.energy,
+        );
+        assert_eq!(round_trip, recycler);
+        assert_eq!(
+            Recycler::new(),
+            Recycler::from_saved(0, 0, 0),
+            "a fresh block entity"
+        );
     }
 }

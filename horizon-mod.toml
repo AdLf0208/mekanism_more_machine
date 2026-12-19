@@ -1,17 +1,25 @@
 id = "mekmm"
 name = "Mekanism: MoreMachine"
-version = "0.2.2"
-description = """A port of Mekanism: MoreMachine for Horizon: the recycling factory's four real tiers. Each
-block runs 3, 5, 7 or 9 processes of 200 ticks at 50 FE/t each out of one shared buffer —
-30,000, 50,000, 70,000 and 90,000 FE, upstream's `max(storage * 0.5, usage) * processes` — and each
-process consumes one item at the end of its operation and produces `mekmm:scrap` on the jar's 17 %
-chance roll: 9 stones, dirt and grass_block recycle, an input with no recipe or no energy burns
-nothing, and a full output slot holds the progress. The buffer is a real block energy capability
-another mod's cable can fill, and each container opens the smallest vanilla chest grid that holds
-its slots (3x3, 9x2, 9x2, 9x3). A tick writes only the output slots it changed, and `/mekmm info`
-needs an operator or a player within 8 blocks. Not yet ported: the other 15 factory families, the
-five Evolved Mekanism tiers, the chemical families, the single machines, the multiblocks, side
-configuration, upgrades, redstone control and the machine's own GUI."""
+version = "0.2.7"
+description = """A port of Mekanism: MoreMachine for Horizon: the recycling factory's four real tiers and the single
+recycler. Each factory block runs 3, 5, 7 or 9 processes of 200 ticks at 50 FE/t each out of one
+shared buffer — 30,000, 50,000, 70,000 and 90,000 FE, upstream's `max(storage * 0.5, usage) *
+processes` — and each process consumes one item at the end of its operation and produces
+`mekmm:scrap` on the jar's 17 % chance roll: 9 stones, dirt and grass_block recycle, an input with
+no recipe or no energy burns nothing, and a full output slot holds the progress. The single
+`mekmm:recycler` is the same operation with one process over the machine's own 20,000 FE buffer,
+one input and one output slot. The buffers are real block energy capabilities another mod's cable
+can fill, and each container opens the smallest vanilla chest grid that holds its slots (3x3 for
+the basic factory and the recycler, 9x2 for advanced/elite, 9x3 for ultimate). A tick writes only
+the output slots it changed, the front is lit while a process runs, a broken machine's own item
+carries its energy, progress, cycles and contents and placing it restores them, and `/mekmm info`
+needs an operator or a player within 8 blocks. The silver set is carried with its two ore features:
+silver and deepslate silver ore, the silver and raw-silver storage blocks, the silver
+ingot/nugget/raw items, the 9-to-1 crafting ladder, the jar's ore drops and its
+smelting/blasting into silver ingots. Not yet ported: the
+other 15 factory families, the five Evolved Mekanism tiers, the chemical families, the other single
+machines, the multiblocks, side configuration, upgrades, redstone control and the machine's own
+GUI."""
 authors = ["lostmyself8", "AdLf0208"]
 license = "MIT"
 homepage = "https://github.com/lostmyself8/Mekanism-MoreMachine"
@@ -30,5 +38,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

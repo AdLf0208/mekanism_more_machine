@@ -3,6 +3,11 @@
     "mekmm:basic_recycling_factory",
     "mekmm:advanced_recycling_factory",
     "mekmm:elite_recycling_factory",
-    "mekmm:ultimate_recycling_factory"
+    "mekmm:ultimate_recycling_factory",
+    "mekmm:recycler",
+    "mekmm:silver_ore",
+    "mekmm:deepslate_silver_ore",
+    "mekmm:block_silver",
+    "mekmm:block_raw_silver"
   ]
 }

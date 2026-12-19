@@ -14,8 +14,10 @@ into the front face where the composite's panel sits: six pixels wide, one
 pixel tall, at the top-centre of the 16x16 face.
 
 The palette is Mekanism's (`factory/led.png` rows 0-3, exact RGB); the base art
-is Mekanism: MoreMachine's own `recycling_factory_front.png` (MIT). Run from the
-port root:
+is Mekanism: MoreMachine's own `recycling_factory_front.png` (MIT). The
+unmodified base (the LED off) is carried as `recycling_factory_front_idle.png`
+and is the model of the factory's inactive state; these LED fronts are its
+active state. Run from the port root:
 
     python3 tools/gen_fronts.py
 """

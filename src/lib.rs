@@ -1,4 +1,5 @@
-//! Mekanism: MoreMachine for Horizon — the Recycling Factory's four tiers.
+//! Mekanism: MoreMachine for Horizon - the Recycling Factory's four tiers and
+//! the single recycler.
 //!
 //! One flat SDK package (mod API 0.2): the carried blocks, their items, models,
 //! textures, lang, loot tables, creative tab and tags are the `assets/` and
@@ -6,20 +7,21 @@
 //! themselves live in [`runtime`]; [`recycling_factory`] is the glue.
 //!
 //! What the retired bundle expressed as eight injected helpers plus an embedded
-//! content file is here three shapes: each tier's block entity is a **Part**
-//! (`recycling_factory::FactoryPart { tier }`, attached to the type declared for
-//! that block), its grid container and its FE buffer are **declarations** on the
-//! block key, and the commands are the typed `register_commands`/
+//! content file is here three shapes: each machine's block entity is a **Part**
+//! (`recycling_factory::MachinePart { machine }`, attached to the type declared
+//! for that block), its grid container and its FE buffer are **declarations** on
+//! the block key, and the commands are the typed `register_commands`/
 //! `run_mod_command` pair. Its embedded-content helper has no successor: one
 //! `.hmod` carries the content and the code, which is what that helper existed to
 //! work around.
 use mod_api::{
-    self, Command, CommandArgumentValue, CommandSource, Flow, Hooks, LevelRef,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost, Text,
+    self, BlockDropsEvent, Command, CommandArgumentValue, CommandSource, Flow, Hooks, LevelHost,
+    LevelRef, RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent,
+    ServerHost, Text,
 };
 
-use recycling_factory::FactoryPart;
-use runtime::Tier;
+use recycling_factory::MachinePart;
+use runtime::Machine;
 
 mod recycling_factory;
 
@@ -59,7 +61,7 @@ struct Mod;
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
-    /// Declare the four tiers: each is one block with a block entity, one input
+    /// Declare every machine: each is one block with a block entity, one input
     /// and one output per process, and its own input-only buffer.
     ///
     /// The retired bundle wrote the buffer into the `block_entity_energy` hook's
@@ -68,15 +70,37 @@ impl Hooks for Mod {
     /// another mod's block is another key.
     fn register(&self, registrar: &mut dyn Registrar, context: &RegistrationContext) {
         recycling_factory::remember_scrap(registrar);
-        for tier in Tier::ALL {
-            let block = registrar.block_key(tier.block());
-            registrar.block_container(&block, recycling_factory::container(tier));
-            registrar.block_energy(&block, recycling_factory::battery(tier));
-            let kind = recycling_factory::declare(registrar, tier);
-            if let Err(error) = registrar.block_entity_part(&kind, FactoryPart { tier }) {
+        let mut machine_items = Vec::new();
+        for machine in Machine::ALL {
+            let block = registrar.block_key(machine.block());
+            registrar.block_container(&block, recycling_factory::container(machine));
+            registrar.block_energy(&block, recycling_factory::battery(machine));
+            let kind = recycling_factory::declare(registrar, machine);
+            if let Err(error) = registrar.block_entity_part(&kind, MachinePart { machine }) {
                 context.refuse(&error.to_string());
             }
+            // The block's own item: a placed machine takes back what a broken
+            // one carried on it (`minecraft:block_entity_data`).
+            let item = registrar.item_key(machine.block());
+            registrar.item_part(item, recycling_factory::MachineItem);
+            machine_items.push((machine, item));
         }
+        recycling_factory::remember_machine_items(machine_items);
+    }
+
+    /// `BlockDropsEvent`: a broken machine's own item carries its saved state
+    /// and contents, so placing it restores them (upstream's `copy_components`
+    /// of nine `mekanism:*` components onto the loot item).
+    fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        let Some(id) = level.state_block(event.state) else {
+            return Flow::Continue;
+        };
+        let Some(machine) = Machine::from_block(id) else {
+            return Flow::Continue;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        recycling_factory::carry_machine(event, machine, pos);
+        Flow::Continue
     }
 
     /// `/mekmm info|energy|chance|progress`: the harness controls the in-game
